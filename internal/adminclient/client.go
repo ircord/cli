@@ -237,7 +237,7 @@ func (c *Client) ResetPassword(ctx context.Context, username, password string) (
 	err := c.do(ctx, func(server string) (*http.Request, error) {
 		return contract.NewAdminResetPasswordRequest(server, username, contract.PasswordReset{Password: &password})
 	}, &out, true, password)
-	if err == nil && (out.Username == "" || !out.Status.Valid() || out.SessionsRevoked < 0) {
+	if err == nil && (out.Username == "" || !out.Status.Valid() || out.SessionsRevoked < 0 || out.PasskeysRemoved < 0) {
 		err = errors.New("invalid password reset response; check backend compatibility")
 	}
 	// Only the free-text detail could ever carry the password; never print it.

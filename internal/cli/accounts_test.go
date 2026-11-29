@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -48,7 +49,7 @@ func problem(w http.ResponseWriter, status int, detail string) {
 }
 
 func completed(w http.ResponseWriter, _ string) {
-	_ = json.NewEncoder(w).Encode(map[string]any{"username": "alice", "status": "completed", "sessionsRevoked": 2, "associated": true})
+	_ = json.NewEncoder(w).Encode(map[string]any{"username": "alice", "status": "completed", "sessionsRevoked": 2, "passkeysRemoved": 3, "associated": true})
 }
 
 func withStdin(t *testing.T, input string) {
@@ -69,8 +70,9 @@ func TestResetPasswordFromStdinAndFile(t *testing.T) {
 	var result struct {
 		Username, Status string
 		SessionsRevoked  int
+		PasskeysRemoved  int
 	}
-	if code != 0 || errOut != "" || json.Unmarshal([]byte(out), &result) != nil || result.Status != "completed" || result.SessionsRevoked != 2 {
+	if code != 0 || errOut != "" || json.Unmarshal([]byte(out), &result) != nil || result.Status != "completed" || result.SessionsRevoked != 2 || result.PasskeysRemoved != 3 {
 		t.Fatal("stdin reset", code, out, errOut)
 	}
 	if backend.received.Load() != secret || strings.Contains(out, secret) || strings.Contains(out, token) {
@@ -81,7 +83,7 @@ func TestResetPasswordFromStdinAndFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, out, errOut = execute(t, "--server", backend.URL, "accounts", "reset-password", "alice", "--password-file", file)
-	if code != 0 || errOut != "" || !strings.Contains(out, "Sessions signed out") || !strings.Contains(out, "updated") || strings.Contains(out, secret) {
+	if code != 0 || errOut != "" || !strings.Contains(out, "Sessions signed out") || !regexp.MustCompile(`Passkeys removed\s+3`).MatchString(out) || !strings.Contains(out, "updated") || strings.Contains(out, secret) {
 		t.Fatal("file reset", code, out, errOut)
 	}
 	if backend.received.Load() != secret {
@@ -179,6 +181,9 @@ func TestResetPasswordOutcomesAndExitCodes(t *testing.T) {
 			problem(w, 503, "The IRC server couldn’t be reached; try again shortly.")
 		}, 4, false, "couldn’t be reached"},
 		{"malformed", func(w http.ResponseWriter, _ string) { _, _ = w.Write([]byte(`{"status":"done"}`)) }, 4, false, "invalid password reset response"},
+		{"negative-passkeys", func(w http.ResponseWriter, _ string) {
+			_ = json.NewEncoder(w).Encode(map[string]any{"username": "alice", "status": "completed", "sessionsRevoked": 0, "passkeysRemoved": -1, "associated": true})
+		}, 4, false, "invalid password reset response"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			backend := newResetBackend(t, token, c.answer)

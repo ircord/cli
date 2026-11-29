@@ -158,7 +158,8 @@ func accountCommands(flags *remoteFlags, getenv func(string) string, printer fun
 		Long: `Set a new password for an existing IRCord account without its current password.
 The backend applies the same rules as Account settings, changes the account on the
 associated IRC server, updates the home network's saved IRC login when it still signs
-in as this account (reconnecting it if connected), and signs out every session.
+in as this account (reconnecting it if connected), signs out every session, and
+removes the account's passkeys.
 
 The new password is read from a hidden prompt, or from --password-stdin or
 --password-file (one trailing line ending is removed). It is never taken from
@@ -198,6 +199,7 @@ nothing was changed; 130 cancelled.`,
 				p.Heading("Password reset · " + result.Username)
 				p.Row("Status", string(result.Status))
 				p.Row("Sessions signed out", strconv.FormatInt(result.SessionsRevoked, 10))
+				p.Row("Passkeys removed", strconv.FormatInt(result.PasskeysRemoved, 10))
 				switch {
 				case !result.Associated:
 					p.Row("IRC server", "not associated")

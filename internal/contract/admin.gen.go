@@ -451,6 +451,9 @@ type PasswordResetResult struct {
 	// Detail Why a reset is still pending.
 	Detail *string `json:"detail,omitempty"`
 
+	// PasskeysRemoved Passkeys of the account that this reset removed. For a pending reset whose removal failed, the backend removes them when the reset finishes and logs the count.
+	PasskeysRemoved int64 `json:"passkeysRemoved"`
+
 	// SessionsRevoked Signed-in IRCord sessions that this reset signed out.
 	SessionsRevoked int64 `json:"sessionsRevoked"`
 
@@ -566,7 +569,7 @@ type ClientInterface interface {
 
 	// AdminResetPasswordWithBody Reset an account's password
 	//
-	// Operator-only. Sets a new password for an existing IRCord account without its current password, using the same rules as Account settings. IRCord and the associated IRC server account converge on the new value, the home network's saved IRC login follows when it still signs in as this account, and every session of the account is signed out. A reset that can't finish yet is saved and retried by the backend, and reported as pending. Passwords are never returned.
+	// Operator-only. Sets a new password for an existing IRCord account without its current password, using the same rules as Account settings. IRCord and the associated IRC server account converge on the new value, the home network's saved IRC login follows when it still signs in as this account, every session of the account is signed out, and the account's passkeys are removed. A reset that can't finish yet is saved and retried by the backend, and reported as pending. Passwords are never returned.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -575,7 +578,7 @@ type ClientInterface interface {
 
 	// AdminResetPassword Reset an account's password
 	//
-	// Operator-only. Sets a new password for an existing IRCord account without its current password, using the same rules as Account settings. IRCord and the associated IRC server account converge on the new value, the home network's saved IRC login follows when it still signs in as this account, and every session of the account is signed out. A reset that can't finish yet is saved and retried by the backend, and reported as pending. Passwords are never returned.
+	// Operator-only. Sets a new password for an existing IRCord account without its current password, using the same rules as Account settings. IRCord and the associated IRC server account converge on the new value, the home network's saved IRC login follows when it still signs in as this account, every session of the account is signed out, and the account's passkeys are removed. A reset that can't finish yet is saved and retried by the backend, and reported as pending. Passwords are never returned.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -647,7 +650,7 @@ type ClientInterface interface {
 
 // AdminResetPasswordWithBody Reset an account's password
 //
-// Operator-only. Sets a new password for an existing IRCord account without its current password, using the same rules as Account settings. IRCord and the associated IRC server account converge on the new value, the home network's saved IRC login follows when it still signs in as this account, and every session of the account is signed out. A reset that can't finish yet is saved and retried by the backend, and reported as pending. Passwords are never returned.
+// Operator-only. Sets a new password for an existing IRCord account without its current password, using the same rules as Account settings. IRCord and the associated IRC server account converge on the new value, the home network's saved IRC login follows when it still signs in as this account, every session of the account is signed out, and the account's passkeys are removed. A reset that can't finish yet is saved and retried by the backend, and reported as pending. Passwords are never returned.
 //
 // Takes any type of body and a specified content type.
 //
@@ -666,7 +669,7 @@ func (c *Client) AdminResetPasswordWithBody(ctx context.Context, username string
 
 // AdminResetPassword Reset an account's password
 //
-// Operator-only. Sets a new password for an existing IRCord account without its current password, using the same rules as Account settings. IRCord and the associated IRC server account converge on the new value, the home network's saved IRC login follows when it still signs in as this account, and every session of the account is signed out. A reset that can't finish yet is saved and retried by the backend, and reported as pending. Passwords are never returned.
+// Operator-only. Sets a new password for an existing IRCord account without its current password, using the same rules as Account settings. IRCord and the associated IRC server account converge on the new value, the home network's saved IRC login follows when it still signs in as this account, every session of the account is signed out, and the account's passkeys are removed. A reset that can't finish yet is saved and retried by the backend, and reported as pending. Passwords are never returned.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1310,7 +1313,7 @@ type ClientWithResponsesInterface interface {
 
 	// AdminResetPasswordWithBodyWithResponse Reset an account's password
 	//
-	// Operator-only. Sets a new password for an existing IRCord account without its current password, using the same rules as Account settings. IRCord and the associated IRC server account converge on the new value, the home network's saved IRC login follows when it still signs in as this account, and every session of the account is signed out. A reset that can't finish yet is saved and retried by the backend, and reported as pending. Passwords are never returned.
+	// Operator-only. Sets a new password for an existing IRCord account without its current password, using the same rules as Account settings. IRCord and the associated IRC server account converge on the new value, the home network's saved IRC login follows when it still signs in as this account, every session of the account is signed out, and the account's passkeys are removed. A reset that can't finish yet is saved and retried by the backend, and reported as pending. Passwords are never returned.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -1319,7 +1322,7 @@ type ClientWithResponsesInterface interface {
 
 	// AdminResetPasswordWithResponse Reset an account's password
 	//
-	// Operator-only. Sets a new password for an existing IRCord account without its current password, using the same rules as Account settings. IRCord and the associated IRC server account converge on the new value, the home network's saved IRC login follows when it still signs in as this account, and every session of the account is signed out. A reset that can't finish yet is saved and retried by the backend, and reported as pending. Passwords are never returned.
+	// Operator-only. Sets a new password for an existing IRCord account without its current password, using the same rules as Account settings. IRCord and the associated IRC server account converge on the new value, the home network's saved IRC login follows when it still signs in as this account, every session of the account is signed out, and the account's passkeys are removed. A reset that can't finish yet is saved and retried by the backend, and reported as pending. Passwords are never returned.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -3040,7 +3043,7 @@ func (r AdminStatusResponse) ContentType() string {
 
 // AdminResetPasswordWithBodyWithResponse Reset an account's password
 //
-// Operator-only. Sets a new password for an existing IRCord account without its current password, using the same rules as Account settings. IRCord and the associated IRC server account converge on the new value, the home network's saved IRC login follows when it still signs in as this account, and every session of the account is signed out. A reset that can't finish yet is saved and retried by the backend, and reported as pending. Passwords are never returned.
+// Operator-only. Sets a new password for an existing IRCord account without its current password, using the same rules as Account settings. IRCord and the associated IRC server account converge on the new value, the home network's saved IRC login follows when it still signs in as this account, every session of the account is signed out, and the account's passkeys are removed. A reset that can't finish yet is saved and retried by the backend, and reported as pending. Passwords are never returned.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -3055,7 +3058,7 @@ func (c *ClientWithResponses) AdminResetPasswordWithBodyWithResponse(ctx context
 
 // AdminResetPasswordWithResponse Reset an account's password
 //
-// Operator-only. Sets a new password for an existing IRCord account without its current password, using the same rules as Account settings. IRCord and the associated IRC server account converge on the new value, the home network's saved IRC login follows when it still signs in as this account, and every session of the account is signed out. A reset that can't finish yet is saved and retried by the backend, and reported as pending. Passwords are never returned.
+// Operator-only. Sets a new password for an existing IRCord account without its current password, using the same rules as Account settings. IRCord and the associated IRC server account converge on the new value, the home network's saved IRC login follows when it still signs in as this account, every session of the account is signed out, and the account's passkeys are removed. A reset that can't finish yet is saved and retried by the backend, and reported as pending. Passwords are never returned.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
