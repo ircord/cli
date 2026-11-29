@@ -156,10 +156,10 @@ func accountCommands(flags *remoteFlags, getenv func(string) string, printer fun
 		Use:   "reset-password <username>",
 		Short: "Set a new password for an account",
 		Long: `Set a new password for an existing IRCord account without its current password.
-The backend applies the same rules as Account settings, changes the account on the
-associated IRC server, updates the home network's saved IRC login when it still signs
-in as this account (reconnecting it if connected), signs out every session, and
-removes the account's passkeys.
+The backend applies the same rules as Account settings. It changes the account on
+the associated IRC server. It updates the home network's saved IRC login when that
+login still signs in as this account, and reconnects it if connected. It signs out
+every session and removes the account's passkeys.
 
 The new password is read from a hidden prompt, or from --password-stdin or
 --password-file (one trailing line ending is removed). It is never taken from
