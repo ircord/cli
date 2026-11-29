@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.8.0 — 2026-11-29
+
 ### Improved
 
 - The password reset command reports how many passkeys it removed.
