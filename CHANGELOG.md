@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.9.0 — 2026-12-07
+
 ### New
 
 - Manage channel tags with `ircordctl tags`: list them with their channel counts, and add, rename or remove owner tags.
