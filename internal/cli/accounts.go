@@ -15,8 +15,8 @@ import (
 	"ircord/cli/internal/ui"
 )
 
-// Exit codes of accounts reset-password beyond the shared ones; the command's help text is
-// the documented list.
+// Exit codes of the account and channel tag commands beyond the shared ones; each
+// command's help text is the documented list.
 const (
 	exitResetPending = 1
 	exitNotFound     = 5
@@ -125,21 +125,27 @@ func newPassword(ctx context.Context, cmd *cobra.Command, username string, fromS
 	return entries[0], nil
 }
 
-func resetExitCode(err error) int {
+// changeExitCode classifies a failed account or channel tag change.
+func changeExitCode(err error) int {
 	var apiErr *adminclient.APIError
+	var inputErr *adminclient.InputError
+	if errors.As(err, &inputErr) {
+		return 2
+	}
 	if errors.As(err, &apiErr) {
 		switch apiErr.Status {
 		case 401, 403:
 			return 3
 		case 404:
-			// Only the backend's own problem answer means "no such account". A bare 404 is
-			// a backend without this route, which is a backend problem.
+			// Only the backend's own problem answer means "no such account" or tag. A bare
+			// 404 is a backend without this route, which is a backend problem.
 			if apiErr.Detail != "" {
 				return exitNotFound
 			}
 		case 501:
 			return exitNotFound
-		case 400, 422:
+		case 400, 413, 422:
+			// 413: an argument made the request body larger than the backend accepts.
 			return 2
 		case 409:
 			return exitRefused
@@ -179,6 +185,10 @@ nothing was changed; 130 cancelled.`,
 				return err
 			}
 			defer client.Close()
+			// Refuse an unusable username before asking for a password.
+			if err := adminclient.CheckPathSegment("username", args[0]); err != nil {
+				return &exitError{2, err}
+			}
 			password, err := newPassword(cmd.Context(), cmd, args[0], fromStdin, file)
 			if err != nil {
 				return err
@@ -188,7 +198,7 @@ nothing was changed; 130 cancelled.`,
 				if errors.Is(err, context.DeadlineExceeded) {
 					err = fmt.Errorf("password reset timed out; the backend may still finish it, so run the command again with the same password to confirm: %w", err)
 				}
-				return &exitError{resetExitCode(err), err}
+				return &exitError{changeExitCode(err), err}
 			}
 			p := printer()
 			if p.JSON {

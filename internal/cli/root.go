@@ -196,6 +196,7 @@ func newRoot(ctx context.Context, args []string, out, errOut io.Writer, getenv f
 		},
 		func(v contract.Doctor) bool { return v.Status == "ok" }))
 	root.AddCommand(accountCommands(&flags, getenv, printer))
+	root.AddCommand(tagCommands(&flags, getenv, printer))
 	if discoverErgo(ctx, args, getenv) {
 		root.AddCommand(ergoCommands(&flags, getenv, printer))
 	}
