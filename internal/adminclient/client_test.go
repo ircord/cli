@@ -112,3 +112,40 @@ func TestClientTimeoutCancellationAndRedaction(t *testing.T) {
 		}
 	}
 }
+
+func TestPathValuesThatLeaveTheirRouteAreRefused(t *testing.T) {
+	token := strings.Repeat("ab", 32)
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		http.NotFound(w, nil)
+	}))
+	defer server.Close()
+	c, err := New(server.URL, token, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx := context.Background()
+	for _, value := range []string{"", ".", ".."} {
+		for name, call := range map[string]func() error{
+			"ergo user":    func() error { _, err := c.ErgoUser(ctx, value); return err },
+			"ergo account": func() error { _, err := c.ErgoAccount(ctx, value); return err },
+			"reset":        func() error { _, err := c.ResetPassword(ctx, value, "operator-chosen-pass"); return err },
+			"rename tag":   func() error { _, err := c.RenameChannelTag(ctx, value, "Name"); return err },
+			"remove tag":   func() error { _, err := c.RemoveChannelTag(ctx, value); return err },
+		} {
+			var inputErr *InputError
+			if err := call(); !errors.As(err, &inputErr) {
+				t.Errorf("%s %q: %v", name, value, err)
+			}
+		}
+	}
+	if calls.Load() != 0 {
+		t.Fatal("a request left its route")
+	}
+	// Ordinary values that only look like paths are escaped and still sent.
+	if _, err := c.RemoveChannelTag(ctx, "a/.."); errors.As(err, new(*InputError)) || calls.Load() != 1 {
+		t.Fatal("escaped value refused", err)
+	}
+}

@@ -133,12 +133,13 @@ func TestTagsListAddRenameRemove(t *testing.T) {
 	}
 
 	code, out, errOut = execute(t, "--server", backend.URL, "tags", "remove", "food")
-	if code != 0 || errOut != "" || !strings.Contains(out, "Tag removed · food") || !regexp.MustCompile(`Channels updated\s+2`).MatchString(out) || regexp.MustCompile(`(?m)^\s+food\s`).MatchString(out) {
+	if code != 0 || errOut != "" || !strings.Contains(out, "Tag removed · food") || !regexp.MustCompile(`Removed from\s+2 channels`).MatchString(out) || regexp.MustCompile(`(?m)^\s+food\s`).MatchString(out) {
 		t.Fatalf("remove: code=%d out=%s err=%s", code, out, errOut)
 	}
-	// Removing an ID that is not on the list changes nothing, and says so.
+	// Repeating a removal finishes one that failed partway, so the output never claims
+	// that nothing changed.
 	code, out, errOut = execute(t, "--server", backend.URL, "tags", "remove", "food")
-	if code != 0 || errOut != "" || !strings.Contains(out, "Tag not on the list · food") || !strings.Contains(out, "nothing changed") {
+	if code != 0 || errOut != "" || !strings.Contains(out, "Tag not on the list · food") || !regexp.MustCompile(`Channels\s+none carry it now`).MatchString(out) || strings.Contains(out, "nothing changed") {
 		t.Fatalf("repeated remove: code=%d out=%s err=%s", code, out, errOut)
 	}
 	if strings.Contains(out, token) {
@@ -172,6 +173,17 @@ func TestTagsRefusalsAndExitCodes(t *testing.T) {
 			problem(w, 401, "admin authentication required")
 			return true
 		}, 3, "admin authentication rejected"},
+		// A schema check's reasons are in errors; the submitted value is never shown.
+		{"schema-rule", []string{"add", "Bad_ID", "Bad"}, func(w http.ResponseWriter, _ *http.Request) bool {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(422)
+			_, _ = w.Write([]byte(`{"status":422,"detail":"validation failed","errors":[{"message":"expected string to match pattern ^[a-z0-9][a-z0-9-]{0,23}$","location":"body.id","value":"echoed-value"}]}`))
+			return true
+		}, 2, "validation failed (body.id expected string to match pattern"},
+		{"body-too-large", []string{"add", "film", strings.Repeat("n", 5000)}, func(w http.ResponseWriter, _ *http.Request) bool {
+			problem(w, 413, "request body is too large limit=4096 bytes")
+			return true
+		}, 2, "too large"},
 		{"unavailable", []string{"list"}, func(w http.ResponseWriter, _ *http.Request) bool {
 			problem(w, 503, "The tag list couldn't be saved.")
 			return true
@@ -193,7 +205,7 @@ func TestTagsRefusalsAndExitCodes(t *testing.T) {
 				Error string
 				Code  int
 			}
-			if code != c.code || out != "" || json.Unmarshal([]byte(errOut), &failure) != nil || failure.Code != c.code || !strings.Contains(failure.Error, c.says) || strings.Contains(errOut, token) {
+			if code != c.code || out != "" || json.Unmarshal([]byte(errOut), &failure) != nil || failure.Code != c.code || !strings.Contains(failure.Error, c.says) || strings.Contains(errOut, token) || strings.Contains(errOut, "echoed-value") {
 				t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 			}
 		})
@@ -208,6 +220,10 @@ func TestTagsInputIsCheckedBeforeAnyRequest(t *testing.T) {
 		{"tags", "add", "film", "  "},
 		{"tags", "rename", "food", ""},
 		{"tags", "remove", ""},
+		// "." and ".." would take the request off the tag route.
+		{"tags", "remove", ".."},
+		{"tags", "rename", ".", "Dot"},
+		{"tags", "add", "..", "Dots"},
 		{"tags", "remove", "food", "extra"},
 		{"tags", "list", "extra"},
 	} {
@@ -238,5 +254,25 @@ func TestTagsTextOutputStripsControlSequences(t *testing.T) {
 	code, _, errOut = execute(t, "--server", backend.URL, "--timeout", "200ms", "tags", "rename", "food", "Cooking")
 	if code != 4 || !strings.Contains(errOut, "ircordctl tags list") {
 		t.Fatalf("timeout: code=%d err=%s", code, errOut)
+	}
+}
+
+func TestTagsRemoveStopsWhenTheFirstReadTimesOut(t *testing.T) {
+	backend, _ := tagSetup(t)
+	release := make(chan struct{})
+	defer close(release)
+	var deletes atomic.Int32
+	backend.answer = func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.Method == "DELETE" {
+			deletes.Add(1)
+			return false
+		}
+		<-release
+		return true
+	}
+	// Nothing was sent that changes the server, so the message doesn't say it may finish.
+	code, _, errOut := execute(t, "--server", backend.URL, "--timeout", "200ms", "tags", "remove", "food")
+	if code != 4 || !strings.Contains(errOut, "timed out") || strings.Contains(errOut, "may still finish") || deletes.Load() != 0 {
+		t.Fatalf("code=%d err=%s deletes=%d", code, errOut, deletes.Load())
 	}
 }

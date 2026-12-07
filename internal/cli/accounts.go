@@ -128,6 +128,10 @@ func newPassword(ctx context.Context, cmd *cobra.Command, username string, fromS
 // changeExitCode classifies a failed account or channel tag change.
 func changeExitCode(err error) int {
 	var apiErr *adminclient.APIError
+	var inputErr *adminclient.InputError
+	if errors.As(err, &inputErr) {
+		return 2
+	}
 	if errors.As(err, &apiErr) {
 		switch apiErr.Status {
 		case 401, 403:
@@ -140,7 +144,8 @@ func changeExitCode(err error) int {
 			}
 		case 501:
 			return exitNotFound
-		case 400, 422:
+		case 400, 413, 422:
+			// 413: an argument made the request body larger than the backend accepts.
 			return 2
 		case 409:
 			return exitRefused
@@ -180,6 +185,10 @@ nothing was changed; 130 cancelled.`,
 				return err
 			}
 			defer client.Close()
+			// Refuse an unusable username before asking for a password.
+			if err := adminclient.CheckPathSegment("username", args[0]); err != nil {
+				return &exitError{2, err}
+			}
 			password, err := newPassword(cmd.Context(), cmd, args[0], fromStdin, file)
 			if err != nil {
 				return err

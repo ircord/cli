@@ -49,6 +49,25 @@ func (e *APIError) Error() string {
 	}
 	return fmt.Sprintf("administration request failed (HTTP %d)", e.Status)
 }
+
+// InputError is a value the client refuses before it sends a request.
+type InputError struct{ message string }
+
+func (e *InputError) Error() string { return e.message }
+
+// CheckPathSegment refuses a value that can't name a resource in a request path. Path
+// values are escaped, but an empty value, "." and ".." still change which route the
+// request reaches, so the backend would answer as if the command were missing.
+func CheckPathSegment(kind, value string) error {
+	switch value {
+	case "":
+		return &InputError{"the " + kind + " is empty"}
+	case ".", "..":
+		return &InputError{fmt.Sprintf("the %s can't be %q", kind, value)}
+	}
+	return nil
+}
+
 func New(server, token string, timeout time.Duration) (*Client, error) {
 	u, err := url.Parse(server)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" || u.RawPath != "" {
@@ -134,18 +153,34 @@ func (c *Client) do(ctx context.Context, build func(string) (*http.Request, erro
 
 func problemDetail(body io.Reader, secrets []string) string {
 	raw, err := io.ReadAll(io.LimitReader(body, 64<<10))
+	// Schema checks answer with the generic detail "validation failed" and give each reason
+	// in errors. Each value is left out: it can echo a submitted field, such as a password.
 	var problem struct {
 		Detail string `json:"detail"`
+		Errors []struct {
+			Location string `json:"location"`
+			Message  string `json:"message"`
+		} `json:"errors"`
 	}
 	if err != nil || json.Unmarshal(raw, &problem) != nil {
 		return ""
 	}
-	detail := strings.Map(func(r rune) rune {
+	reasons := []string{}
+	for _, e := range problem.Errors {
+		if reason := strings.TrimSpace(strings.TrimSpace(e.Location) + " " + strings.TrimSpace(e.Message)); reason != "" {
+			reasons = append(reasons, reason)
+		}
+	}
+	detail := problem.Detail
+	if len(reasons) > 0 {
+		detail = strings.TrimSpace(detail+" ("+strings.Join(reasons, "; ")) + ")"
+	}
+	detail = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.In(r, unicode.Cf) {
 			return -1
 		}
 		return r
-	}, problem.Detail)
+	}, detail)
 	for _, secret := range secrets {
 		if secret != "" {
 			detail = strings.ReplaceAll(detail, secret, "[redacted]")
@@ -204,6 +239,9 @@ func (c *Client) ErgoChannels(ctx context.Context) (contract.ItemsErgoChannel, e
 }
 func (c *Client) ErgoUser(ctx context.Context, name string) (contract.ErgoUser, error) {
 	var out contract.ErgoUser
+	if err := CheckPathSegment("nickname", name); err != nil {
+		return out, err
+	}
 	err := c.get(ctx, func(server string) (*http.Request, error) { return contract.NewAdminErgoUserRequest(server, name) }, &out)
 	if err == nil && (out.Nickname == "" || out.Sessions < 0 || out.Channels == nil) {
 		err = errors.New("invalid associated-server nickname response")
@@ -222,6 +260,9 @@ func (c *Client) ErgoAccounts(ctx context.Context) (contract.ItemsErgoAccount, e
 }
 func (c *Client) ErgoAccount(ctx context.Context, name string) (contract.ErgoAccount, error) {
 	var out contract.ErgoAccount
+	if err := CheckPathSegment("account name", name); err != nil {
+		return out, err
+	}
 	err := c.get(ctx, func(server string) (*http.Request, error) { return contract.NewAdminErgoAccountRequest(server, name) }, &out)
 	if err == nil && (out.Name == "" || out.Channels == nil) {
 		err = errors.New("invalid associated-server account response")
@@ -245,14 +286,21 @@ func (c *Client) AddChannelTag(ctx context.Context, id, name string) (contract.A
 
 // RenameChannelTag gives an owner tag a new name. Its ID stays the same.
 func (c *Client) RenameChannelTag(ctx context.Context, id, name string) (contract.AdminChannelTags, error) {
+	if err := CheckPathSegment("tag ID", id); err != nil {
+		return contract.AdminChannelTags{}, err
+	}
 	return c.channelTags(ctx, func(server string) (*http.Request, error) {
 		return contract.NewAdminRenameChannelTagRequest(server, id, contract.AdminChannelTagRename{Name: name})
 	})
 }
 
 // RemoveChannelTag takes an owner tag off the list and off every channel that has it.
-// Removing an ID that is not on the list changes nothing.
+// Removing an ID that is not on the list leaves the list as it is, but the backend still
+// takes the tag off any channel that kept it after a removal failed partway.
 func (c *Client) RemoveChannelTag(ctx context.Context, id string) (contract.AdminChannelTags, error) {
+	if err := CheckPathSegment("tag ID", id); err != nil {
+		return contract.AdminChannelTags{}, err
+	}
 	return c.channelTags(ctx, func(server string) (*http.Request, error) {
 		return contract.NewAdminDeleteChannelTagRequest(server, id)
 	})
@@ -281,6 +329,9 @@ func (c *Client) channelTags(ctx context.Context, build func(string) (*http.Requ
 // and redacted from anything returned.
 func (c *Client) ResetPassword(ctx context.Context, username, password string) (contract.PasswordResetResult, error) {
 	var out contract.PasswordResetResult
+	if err := CheckPathSegment("username", username); err != nil {
+		return out, err
+	}
 	err := c.do(ctx, func(server string) (*http.Request, error) {
 		return contract.NewAdminResetPasswordRequest(server, username, contract.PasswordReset{Password: &password})
 	}, &out, true, password)

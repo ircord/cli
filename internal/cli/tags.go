@@ -41,9 +41,6 @@ func tagCommand(cmd *cobra.Command, flags *remoteFlags, getenv func(string) stri
 			if errors.As(err, &exit) {
 				return err
 			}
-			if errors.Is(err, context.DeadlineExceeded) && cmd.Name() != "list" {
-				err = fmt.Errorf("tag change timed out; the backend may still finish it, so run 'ircordctl tags list' to check: %w", err)
-			}
 			return &exitError{changeExitCode(err), err}
 		}
 		p := printer()
@@ -93,11 +90,21 @@ func channelCount(n int64) string {
 	return strconv.FormatInt(n, 10) + " channels"
 }
 
-// tagInput refuses an empty ID or name before any request. The backend checks every
-// other rule, so the CLI never disagrees with Administration in the web app.
+// changeSent explains a timeout of a request that changes the tag list. Only such a
+// request can still finish on the backend; a timed-out read changed nothing.
+func changeSent(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("tag change timed out; the backend may still finish it, so run 'ircordctl tags list' to check: %w", err)
+	}
+	return err
+}
+
+// tagInput refuses, before any request, an ID that can't name a tag in a request path
+// and an empty name. The backend checks every other rule, so the CLI never disagrees
+// with Administration in the web app.
 func tagInput(id string, name *string) error {
-	if id == "" {
-		return &exitError{2, errors.New("the tag ID is empty")}
+	if err := adminclient.CheckPathSegment("tag ID", id); err != nil {
+		return &exitError{2, err}
 	}
 	if name != nil && strings.TrimSpace(*name) == "" {
 		return &exitError{2, errors.New("the tag name is empty")}
@@ -131,7 +138,7 @@ visible characters, unique among owner tags with case ignored.
 				return tagOutcome{}, contract.AdminChannelTags{}, err
 			}
 			tags, err := c.AddChannelTag(ctx, id, name)
-			return tagOutcome{heading: "Tag added · " + ui.Plain(id)}, tags, err
+			return tagOutcome{heading: "Tag added · " + ui.Plain(id)}, tags, changeSent(err)
 		})
 	rename := tagCommand(&cobra.Command{Use: "rename <id> <name>", Short: "Give an owner tag a new name", Args: cobra.ExactArgs(2),
 		Long: `Give an owner tag a new name. The ID stays the same, so each channel keeps the tag.
@@ -145,13 +152,14 @@ Built-in tags can't be renamed.
 				return tagOutcome{}, contract.AdminChannelTags{}, err
 			}
 			tags, err := c.RenameChannelTag(ctx, id, name)
-			return tagOutcome{heading: "Tag renamed · " + ui.Plain(id)}, tags, err
+			return tagOutcome{heading: "Tag renamed · " + ui.Plain(id)}, tags, changeSent(err)
 		})
 	remove := tagCommand(&cobra.Command{Use: "remove <id>", Short: "Remove an owner tag from the list and from every channel", Args: cobra.ExactArgs(1),
 		Long: `Remove an owner tag. The backend takes it off the list and off every channel that
 carries it, and sends members the changed channel settings. Saved view filters drop it
-when they are next read. Removing an ID that is not on the list changes nothing, so you
-can repeat a removal that failed partway. Built-in tags can't be removed.
+when they are next read. Built-in tags can't be removed. Removing an ID that is not on
+the list leaves the list as it is. If a removal failed partway, run it again to finish
+updating the channels.
 
 ` + tagExitCodes,
 		Example: "ircordctl tags remove food\nircordctl tags remove food --json"}, flags, getenv, printer,
@@ -160,19 +168,22 @@ can repeat a removal that failed partway. Built-in tags can't be removed.
 			if err := tagInput(id, nil); err != nil {
 				return tagOutcome{}, contract.AdminChannelTags{}, err
 			}
-			// Read the list first to report how many channels lose the tag.
+			// Read the list first to report how many channels lose the tag. A failed read
+			// stops here, before anything is changed.
 			before, err := c.ChannelTags(ctx)
 			if err != nil {
 				return tagOutcome{}, contract.AdminChannelTags{}, err
 			}
 			tags, err := c.RemoveChannelTag(ctx, id)
-			outcome := tagOutcome{heading: "Tag not on the list · " + ui.Plain(id), rows: [][2]string{{"Status", "nothing changed"}}}
+			// A successful removal leaves no channel with the tag, including channels that
+			// an earlier removal didn't finish updating.
+			outcome := tagOutcome{heading: "Tag not on the list · " + ui.Plain(id), rows: [][2]string{{"Channels", "none carry it now"}}}
 			for _, tag := range before.Tags {
 				if tag.Id == id && !tag.BuiltIn {
-					outcome = tagOutcome{heading: "Tag removed · " + ui.Plain(id), rows: [][2]string{{"Channels updated", strconv.FormatInt(tag.Channels, 10)}}}
+					outcome = tagOutcome{heading: "Tag removed · " + ui.Plain(id), rows: [][2]string{{"Removed from", channelCount(tag.Channels)}}}
 				}
 			}
-			return outcome, tags, err
+			return outcome, tags, changeSent(err)
 		})
 	root.AddCommand(list, add, rename, remove)
 	return root

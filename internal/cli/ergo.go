@@ -80,8 +80,11 @@ func remoteCommand[T any](use, description string, args cobra.PositionalArgs, fl
 		if err != nil {
 			code := 4
 			var apiErr *adminclient.APIError
+			var inputErr *adminclient.InputError
 			if errors.As(err, &apiErr) && (apiErr.Status == 401 || apiErr.Status == 403) {
 				code = 3
+			} else if errors.As(err, &inputErr) {
+				code = 2
 			}
 			return &exitError{code, err}
 		}
