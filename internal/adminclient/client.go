@@ -99,7 +99,8 @@ func (c *Client) do(ctx context.Context, build func(string) (*http.Request, erro
 		return errors.New("cannot reach backend; check the server URL, network, and TLS certificate")
 	}
 	defer response.Body.Close()
-	if response.StatusCode != 200 {
+	// 201 answers a create, such as an added channel tag, with the changed resource.
+	if response.StatusCode != 200 && response.StatusCode != 201 {
 		apiErr := &APIError{Status: response.StatusCode}
 		if details {
 			apiErr.Detail = problemDetail(response.Body, append(extra, c.token))
@@ -227,6 +228,52 @@ func (c *Client) ErgoAccount(ctx context.Context, name string) (contract.ErgoAcc
 	}
 	out.Schema = nil
 	return out, err
+}
+
+// ChannelTags lists the server's channel tags: the built-in tags, then the owner tags in
+// the order they were added, each with how many channels carry it.
+func (c *Client) ChannelTags(ctx context.Context) (contract.AdminChannelTags, error) {
+	return c.channelTags(ctx, contract.NewAdminChannelTagsRequest)
+}
+
+// AddChannelTag adds an owner tag. The backend checks the ID and name rules.
+func (c *Client) AddChannelTag(ctx context.Context, id, name string) (contract.AdminChannelTags, error) {
+	return c.channelTags(ctx, func(server string) (*http.Request, error) {
+		return contract.NewAdminCreateChannelTagRequest(server, contract.AdminChannelTagCreate{Id: id, Name: name})
+	})
+}
+
+// RenameChannelTag gives an owner tag a new name. Its ID stays the same.
+func (c *Client) RenameChannelTag(ctx context.Context, id, name string) (contract.AdminChannelTags, error) {
+	return c.channelTags(ctx, func(server string) (*http.Request, error) {
+		return contract.NewAdminRenameChannelTagRequest(server, id, contract.AdminChannelTagRename{Name: name})
+	})
+}
+
+// RemoveChannelTag takes an owner tag off the list and off every channel that has it.
+// Removing an ID that is not on the list changes nothing.
+func (c *Client) RemoveChannelTag(ctx context.Context, id string) (contract.AdminChannelTags, error) {
+	return c.channelTags(ctx, func(server string) (*http.Request, error) {
+		return contract.NewAdminDeleteChannelTagRequest(server, id)
+	})
+}
+
+// channelTags sends one tag request and checks the tag list it answers with. Failures
+// keep the backend's explanation, such as which tag rule a name breaks.
+func (c *Client) channelTags(ctx context.Context, build func(string) (*http.Request, error)) (contract.AdminChannelTags, error) {
+	var out contract.AdminChannelTags
+	if err := c.do(ctx, build, &out, true); err != nil {
+		return contract.AdminChannelTags{}, err
+	}
+	valid := out.Tags != nil && out.MaxOwnerTags >= 0
+	for _, tag := range out.Tags {
+		valid = valid && tag.Id != "" && tag.Channels >= 0
+	}
+	if !valid {
+		return contract.AdminChannelTags{}, errors.New("invalid channel tag response; check backend compatibility")
+	}
+	out.Schema = nil
+	return out, nil
 }
 
 // ResetPassword sets an account's new password through the backend, which updates the
